@@ -7557,6 +7557,7 @@ static QDF_STATUS send_process_ll_stats_get_cmd_tlv(wmi_unified_t wmi_handle,
 	uint8_t *buf_ptr;
 	int ret;
 	bool is_link_stats_over_qmi;
+	bool is_qmi_send_support;
 
 	len = sizeof(*cmd);
 	buf = wmi_buf_alloc(wmi_handle, len);
@@ -7585,9 +7586,22 @@ static QDF_STATUS send_process_ll_stats_get_cmd_tlv(wmi_unified_t wmi_handle,
 		 QDF_MAC_ADDR_REF(get_req->peer_macaddr.bytes));
 
 	wmi_mtrace(WMI_REQUEST_LINK_STATS_CMDID, cmd->vdev_id, 0);
+	/*
+	 * Some targets do not fully answer WMI_REQUEST_LINK_STATS_CMDID over
+	 * QMI (QCA6490 sends only the first of its radio stats events), so
+	 * keep this command on WMI for them, both when the target advertises
+	 * WMI_SERVICE_UNIFIED_LL_GET_STA_OVER_QMI_SUPPORT and when it is
+	 * suspended.
+	 */
+#ifdef WMI_LINK_STATS_NO_QMI
+	is_link_stats_over_qmi = false;
+	is_qmi_send_support = false;
+#else
 	is_link_stats_over_qmi = is_service_enabled_tlv(
 			wmi_handle,
 			WMI_SERVICE_UNIFIED_LL_GET_STA_OVER_QMI_SUPPORT);
+	is_qmi_send_support = true;
+#endif
 
 	if (is_link_stats_over_qmi) {
 		ret = wmi_unified_cmd_send_over_qmi(
@@ -7596,7 +7610,8 @@ static QDF_STATUS send_process_ll_stats_get_cmd_tlv(wmi_unified_t wmi_handle,
 	} else {
 		ret = wmi_unified_cmd_send_pm_chk(
 					wmi_handle, buf, len,
-					WMI_REQUEST_LINK_STATS_CMDID, true);
+					WMI_REQUEST_LINK_STATS_CMDID,
+					is_qmi_send_support);
 	}
 
 	if (ret) {
